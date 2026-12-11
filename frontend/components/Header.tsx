@@ -50,7 +50,7 @@ function ThemeToggle() {
   return (
     <button
       onClick={cycle}
-      className="grid size-8 place-items-center rounded-sm text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+      className="press grid size-8 place-items-center rounded-sm text-muted hover:bg-surface-2 hover:text-ink"
       aria-label={`Theme: ${choice}. Switch to ${NEXT[choice]}.`}
       title={`Theme: ${choice}`}
     >
@@ -72,14 +72,14 @@ function StatusPill({ health, offline }: { health: Health | null; offline: boole
   return (
     <span
       role="status"
-      className="hidden items-center gap-2 rounded-sm border border-line bg-surface px-2.5 py-1 text-xs text-muted sm:inline-flex"
+      className="hidden items-center gap-2 rounded-full border border-line bg-surface/60 px-3 py-1 text-xs text-muted shadow-[var(--elev-1)] backdrop-blur transition-colors sm:inline-flex"
       title={health ? `Providers: ${health.llm.providers.join(", ") || "none"}` : undefined}
     >
       <span
         aria-hidden
         className={cn(
           "size-1.5 rounded-full",
-          state === "online" && "bg-ok",
+          state === "online" && "bg-ok shadow-[0_0_0_3px_color-mix(in_oklab,var(--ok)_22%,transparent)]",
           state === "degraded" && "bg-warn",
           state === "offline" && "bg-bad",
           state === "checking" && "animate-pulse bg-faint",
@@ -91,11 +91,18 @@ function StatusPill({ health, offline }: { health: Health | null; offline: boole
 }
 
 export function Header({ health, offline, onHome }: { health: Health | null; offline: boolean; onHome: () => void }) {
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setStuck(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-bg/95 print:hidden">
+    <header data-stuck={stuck} className="glass sticky top-0 z-30 print:hidden">
       <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
-        <button onClick={onHome} className="flex items-center gap-2.5 rounded-sm text-left" aria-label="Compliance Analyst — start a new analysis">
-          <span className="grid size-8 place-items-center rounded-sm bg-ink text-bg">
+        <button onClick={onHome} className="group flex items-center gap-2.5 rounded-sm text-left" aria-label="Compliance Analyst — start a new analysis">
+          <span className="grid size-8 place-items-center rounded-sm bg-ink text-bg shadow-[0_6px_14px_-6px_rgb(20_40_34/0.6)] transition-transform duration-300 ease-out group-hover:-rotate-6 group-active:scale-95">
             <svg viewBox="0 0 64 64" className="size-5" aria-hidden>
               <path d="M32 13 17 19v11c0 10.2 6.4 18.6 15 21 8.6-2.4 15-10.8 15-21V19L32 13Z" fill="none" stroke="currentColor" strokeWidth="4" strokeLinejoin="round" />
               <path d="m24.5 32 5 5 10-10.5" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />

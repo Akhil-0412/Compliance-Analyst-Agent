@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Ban,
   BookOpen,
@@ -27,6 +27,7 @@ import { RISK_META, RISK_ORDER, STATUS_META, domainName } from "@/lib/format";
 import { downloadText, toMarkdown } from "@/lib/report";
 import type { AnalysisResult, BlockedResult, ChatResult, ErrorResult, ReasoningStep, Result, Source } from "@/types/api";
 import { Badge, Button, SectionTitle, cn } from "@/components/ui";
+import { EASE, item, list } from "@/components/motion";
 
 // ------------------------------------------------------------ citations ----
 
@@ -38,8 +39,10 @@ function openSource(id: string) {
   el.open = true;
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   el.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "center" });
-  el.classList.add("ring-2", "ring-accent");
-  setTimeout(() => el.classList.remove("ring-2", "ring-accent"), 1400);
+  el.classList.remove("src-flash");
+  void el.offsetWidth; // restart the animation if it was just played
+  el.classList.add("src-flash");
+  setTimeout(() => el.classList.remove("src-flash"), 1500);
   return true;
 }
 
@@ -92,7 +95,13 @@ function RiskGauge({ level }: { level: AnalysisResult["analysis"]["risk_level"] 
       <p className={cn("display mt-1 text-3xl font-semibold", meta.text)}>{meta.label}</p>
       <div className="mt-2 flex gap-1" aria-hidden>
         {RISK_ORDER.map((r) => (
-          <span key={r} className={cn("h-1.5 w-7 rounded-sm", RISK_META[r].level <= meta.level ? meta.dot : "bg-surface-3")} />
+          <motion.span
+            key={r}
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ delay: 0.3 + RISK_META[r].level * 0.09, duration: 0.4, ease: EASE }}
+            className={cn("h-1.5 w-7 origin-left rounded-sm", RISK_META[r].level <= meta.level ? meta.dot : "bg-surface-3")}
+          />
         ))}
       </div>
     </div>
@@ -106,7 +115,7 @@ function Meter({ label, value, hint }: { label: string; value: number | null; hi
       <p className="eyebrow">{label}</p>
       <p className="display mt-1 text-3xl font-semibold tabular-nums">{pct === null ? "—" : `${pct}%`}</p>
       <div className="mt-2 h-1.5 w-28 overflow-hidden rounded-sm bg-surface-3">
-        <div className="h-full rounded-sm bg-accent transition-[width] duration-700" style={{ width: `${pct ?? 0}%` }} />
+        <motion.div className="h-full rounded-sm bg-accent" initial={{ width: 0 }} animate={{ width: `${pct ?? 0}%` }} transition={{ delay: 0.35, duration: 0.9, ease: EASE }} />
       </div>
     </div>
   );
@@ -146,7 +155,7 @@ function ProvisionChip({ step, sources }: { step: ReasoningStep; sources: Source
       )}
     </>
   );
-  const cls = "inline-flex items-center gap-2 rounded-sm border border-line-strong bg-surface px-2 py-1 transition-colors hover:bg-accent-soft";
+  const cls = "press inline-flex items-center gap-2 rounded-sm border border-line-strong bg-surface px-2 py-1 hover:bg-accent-soft";
   if (id) {
     return (
       <button onClick={() => openSource(id)} className={cls} title={status?.hint}>
@@ -175,15 +184,15 @@ const REASON_LABEL: Record<Source["reason"], { text: string; tone: "neutral" | "
 function SourceItem({ s }: { s: Source }) {
   const reason = REASON_LABEL[s.reason];
   return (
-    <details id={`src-${s.id}`} className="group rounded-sm border border-line bg-surface open:border-line-strong">
-      <summary className="flex cursor-pointer items-center gap-3 rounded-sm px-3.5 py-2.5 hover:bg-surface-2">
+    <details id={`src-${s.id}`} className="group rounded-sm border border-line bg-surface transition-colors open:border-line-strong open:shadow-[var(--elev-1)]">
+      <summary className="flex cursor-pointer items-center gap-3 rounded-sm px-3.5 py-2.5 transition-colors hover:bg-surface-2">
         <span className="w-[86px] shrink-0 font-mono text-[12.5px] font-semibold text-accent-text">{s.kind === "web" ? s.id : s.label}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-medium">{s.title || s.label}</span>
           <span className="block truncate text-[11px] text-faint">{s.kind === "web" ? s.label : s.chapter}</span>
         </span>
         <Badge tone={reason.tone} className="hidden sm:inline-flex">{reason.text}</Badge>
-        <span aria-hidden className="text-faint transition-transform group-open:rotate-90">›</span>
+        <span aria-hidden className="text-faint transition-transform duration-300 group-open:rotate-90">›</span>
       </summary>
       <div className="border-t border-line px-4 pb-4 pt-3">
         {s.matched.length > 0 && (
@@ -236,8 +245,8 @@ function AnalysisMemo({ r, onNew }: { r: AnalysisResult; onNew: () => void }) {
   const a = r.analysis;
   const privacyCount = Object.values(r.privacy ?? {}).reduce((n, x) => n + x, 0);
   return (
-    <div className="space-y-4">
-      <section className="card overflow-hidden">
+    <motion.div variants={list(0.09, 0.05)} initial="hidden" animate="show" className="space-y-4">
+      <motion.section variants={item} className="card overflow-hidden">
         <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
           <div className="flex items-center gap-2">
             <Badge tone="accent">{domainName(r.domain)}</Badge>
@@ -263,9 +272,9 @@ function AnalysisMemo({ r, onNew }: { r: AnalysisResult; onNew: () => void }) {
           </div>
           <GovernanceBanner r={r} />
         </div>
-      </section>
+      </motion.section>
 
-      <section className="card p-5">
+      <motion.section variants={item} className="card p-5">
         <SectionTitle icon={<FileText />}>Summary</SectionTitle>
         <p className="prose-serif max-w-[68ch] text-[18px] leading-[1.65]">
           <CitedText text={a.summary} sources={r.sources} />
@@ -274,31 +283,31 @@ function AnalysisMemo({ r, onNew }: { r: AnalysisResult; onNew: () => void }) {
           <span className="font-medium text-ink">Why {RISK_META[a.risk_level].label.toLowerCase()} risk: </span>
           <CitedText text={a.risk_rationale} sources={r.sources} />
         </p>
-      </section>
+      </motion.section>
 
       {a.recommended_actions.length > 0 && (
-        <section className="card p-5">
+        <motion.section variants={item} className="card p-5">
           <SectionTitle icon={<ListChecks />}>Recommended actions</SectionTitle>
-          <ol className="space-y-2">
+          <motion.ol variants={list(0.08, 0.1)} initial="hidden" whileInView="show" viewport={{ once: true }} className="space-y-2">
             {a.recommended_actions.map((action, i) => (
-              <li key={i} className="prose-serif flex gap-3 text-[16px] leading-relaxed">
+              <motion.li variants={item} key={i} className="prose-serif flex gap-3 text-[16px] leading-relaxed">
                 <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-sm bg-accent-soft font-mono text-[11px] font-semibold text-accent-text">{i + 1}</span>
                 <span>
                   <CitedText text={action} sources={r.sources} />
                 </span>
-              </li>
+              </motion.li>
             ))}
-          </ol>
-        </section>
+          </motion.ol>
+        </motion.section>
       )}
 
-      <section className="card p-5">
+      <motion.section variants={item} className="card p-5">
         <SectionTitle icon={<Gavel />} aside={<span className="text-[11px] text-faint">fact → provision → application</span>}>
           Reasoning
         </SectionTitle>
-        <ol className="space-y-3">
+        <motion.ol variants={list(0.12, 0.1)} initial="hidden" whileInView="show" viewport={{ once: true, margin: "-40px" }} className="space-y-3">
           {a.reasoning.map((step, i) => (
-            <li key={i} className="relative rounded-sm border border-line bg-surface-2/50 p-3.5">
+            <motion.li variants={item} key={i} className="relative rounded-sm border border-line bg-surface-2/50 p-3.5 transition-[border-color,background-color] duration-300 hover:border-line-strong hover:bg-surface-2">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <p className="text-[13px] text-muted">
                   <span className="mr-2 font-mono text-[11px] text-faint">{String(i + 1).padStart(2, "0")}</span>
@@ -307,18 +316,18 @@ function AnalysisMemo({ r, onNew }: { r: AnalysisResult; onNew: () => void }) {
                 <ProvisionChip step={step} sources={r.sources} />
               </div>
               <p className="prose-serif mt-2 max-w-[68ch] text-[15.5px] leading-relaxed">{step.analysis}</p>
-            </li>
+            </motion.li>
           ))}
-        </ol>
+        </motion.ol>
         {a.assumptions && (
           <div className="mt-4 rounded-sm border border-dashed border-line-strong px-3.5 py-3">
             <p className="eyebrow mb-1">Assumptions &amp; what would change this</p>
             <p className="text-[13px] leading-relaxed text-muted">{a.assumptions}</p>
           </div>
         )}
-      </section>
+      </motion.section>
 
-      <section className="card p-5">
+      <motion.section variants={item} className="card p-5">
         <SectionTitle icon={<ShieldCheck />} aside={r.model && <span className="truncate text-[11px] text-faint">{r.model}</span>}>
           Verification
         </SectionTitle>
@@ -363,9 +372,9 @@ function AnalysisMemo({ r, onNew }: { r: AnalysisResult; onNew: () => void }) {
             </ul>
           </div>
         )}
-      </section>
+      </motion.section>
 
-      <section className="card p-5">
+      <motion.section variants={item} className="card p-5">
         <SectionTitle icon={<BookOpen />} aside={<span className="text-[11px] text-faint">{r.sources.length} sources given to the analyst</span>}>
           Sources
         </SectionTitle>
@@ -375,17 +384,17 @@ function AnalysisMemo({ r, onNew }: { r: AnalysisResult; onNew: () => void }) {
           ))}
           {!r.sources.length && <p className="text-sm text-muted">No sources were retrieved for this analysis.</p>}
         </div>
-      </section>
+      </motion.section>
 
-      <p className="px-1 text-center text-[11px] text-faint">
+      <motion.p variants={item} className="px-1 text-center text-[11px] text-faint">
         Decision support, not legal advice. Verify conclusions with qualified counsel before acting.
-      </p>
-      <div className="flex justify-center print:hidden">
+      </motion.p>
+      <motion.div variants={item} className="flex justify-center print:hidden">
         <Button onClick={onNew}>
           <Plus className="size-4" aria-hidden /> New analysis
         </Button>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -446,12 +455,12 @@ function ErrorNotice({ r, onRetry }: { r: ErrorResult; onRetry?: () => void }) {
 
 export function ResultView({ result, onRetry, onNew }: { result: Result; onRetry?: () => void; onNew: () => void }) {
   return (
-    <motion.div initial={{ y: 10 }} animate={{ y: 0 }} transition={{ duration: 0.25 }}>
+    <div>
       {result.type === "analysis" && <AnalysisMemo r={result} onNew={onNew} />}
       {result.type === "chat" && <ChatReply r={result} />}
       {result.type === "blocked" && <BlockedNotice r={result} />}
       {result.type === "error" && <ErrorNotice r={result} onRetry={onRetry} />}
-    </motion.div>
+    </div>
   );
 }
 
@@ -464,20 +473,24 @@ export function WorkingSkeleton({ label }: { label: string }) {
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
             <span className="relative inline-flex size-2.5 rounded-full bg-accent" />
           </span>
-          <p className="text-sm font-medium">{label}</p>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.p key={label} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }} className="prose-serif text-[17px] italic">
+              {label}
+            </motion.p>
+          </AnimatePresence>
         </div>
         <div className="mt-5 flex gap-10">
           {[0, 1, 2].map((i) => (
             <div key={i} className="space-y-2">
-              <div className="h-2.5 w-16 animate-pulse rounded-sm bg-surface-3" />
-              <div className="h-6 w-20 animate-pulse rounded-sm bg-surface-3" />
+              <div className="h-2.5 w-16 shimmer rounded-sm" />
+              <div className="h-6 w-20 shimmer rounded-sm" />
             </div>
           ))}
         </div>
       </div>
       <div className="card space-y-2.5 p-5">
         {[92, 100, 85, 60].map((w, i) => (
-          <div key={i} className="h-3 animate-pulse rounded-sm bg-surface-3" style={{ width: `${w}%` }} />
+          <div key={i} className="h-3 shimmer rounded-sm" style={{ width: `${w}%` }} />
         ))}
       </div>
     </div>

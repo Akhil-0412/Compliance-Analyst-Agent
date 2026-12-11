@@ -1,10 +1,12 @@
 "use client";
 
+import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUp, CornerDownLeft, Lock, Square } from "lucide-react";
 import { useRef } from "react";
 import { DOMAINS, EXAMPLES } from "@/lib/format";
 import type { Domain } from "@/types/api";
 import { Button, cn } from "@/components/ui";
+import { EASE, item, list, spring } from "@/components/motion";
 
 const MAX_CHARS = 4000;
 
@@ -30,8 +32,8 @@ export function Composer({ query, domain, busy, onQuery, onDomain, onSubmit, onC
   const tooLong = query.length > MAX_CHARS;
 
   return (
-    <div className="card p-3">
-      <div role="radiogroup" aria-label="Regulation" className="grid grid-cols-3 gap-1 rounded-sm bg-surface-2 p-1">
+    <div className="card p-3 backdrop-blur-sm">
+      <div role="radiogroup" aria-label="Regulation" className="relative grid grid-cols-3 gap-1 rounded-sm bg-surface-2 p-1 shadow-[inset_0_1px_2px_rgb(20_40_34/0.08)]">
         {DOMAINS.map((d) => (
           <button
             key={d.id}
@@ -51,12 +53,19 @@ export function Composer({ query, domain, busy, onQuery, onDomain, onSubmit, onC
             disabled={busy}
             onClick={() => onDomain(d.id)}
             className={cn(
-              "rounded-sm px-2 py-1.5 text-left transition-colors disabled:cursor-not-allowed",
-              domain === d.id ? "bg-surface ring-1 ring-line-strong" : "text-muted hover:text-ink",
+              "relative rounded-sm px-2 py-1.5 text-left transition-colors disabled:cursor-not-allowed",
+              domain === d.id ? "text-ink" : "text-muted hover:text-ink",
             )}
           >
-            <span className="block text-[13px] font-semibold leading-tight">{d.name}</span>
-            <span className="block text-[11px] leading-tight text-faint">{d.blurb}</span>
+            {domain === d.id && (
+              <motion.span
+                layoutId="domain-pill"
+                transition={spring}
+                className="absolute inset-0 rounded-sm bg-surface shadow-[var(--elev-1)] ring-1 ring-line-strong"
+              />
+            )}
+            <span className="relative block text-[13px] font-semibold leading-tight">{d.name}</span>
+            <span className="relative block text-[11px] leading-tight text-faint">{d.blurb}</span>
           </button>
         ))}
       </div>
@@ -81,7 +90,7 @@ export function Composer({ query, domain, busy, onQuery, onDomain, onSubmit, onC
         spellCheck
         maxLength={MAX_CHARS + 500}
         placeholder={PLACEHOLDERS[domain]}
-        className="prose-serif mt-3 block w-full resize-y rounded-sm border border-line bg-surface px-2.5 py-2 text-[16px] leading-relaxed placeholder:text-faint focus-visible:border-accent"
+        className="field prose-serif mt-3 block w-full resize-y rounded-sm border border-line bg-surface px-3 py-2.5 text-[16px] leading-relaxed placeholder:text-faint"
       />
 
       <div className="mt-2 flex items-center justify-between gap-3 border-t border-line pt-3">
@@ -93,41 +102,62 @@ export function Composer({ query, domain, busy, onQuery, onDomain, onSubmit, onC
           <span className={cn("text-[11px] tabular-nums", tooLong ? "text-bad" : "text-faint")}>
             {query.length > MAX_CHARS * 0.8 && `${query.length}/${MAX_CHARS}`}
           </span>
-          {busy ? (
-            <Button variant="danger" onClick={onCancel} aria-label="Stop analysis">
-              <Square className="size-3.5 fill-current" aria-hidden /> Stop
-            </Button>
-          ) : (
-            <Button variant="primary" onClick={onSubmit} disabled={tooShort || tooLong} title="Analyse (Ctrl/⌘ + Enter)">
-              Analyse
-              <span aria-hidden className="hidden items-center gap-0.5 rounded-sm bg-white/15 px-1 text-[10px] sm:inline-flex">
-                <CornerDownLeft className="size-2.5" aria-hidden />
-              </span>
-              <ArrowUp className="size-4 sm:hidden" aria-hidden />
-            </Button>
-          )}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={busy ? "stop" : "go"}
+              initial={{ opacity: 0, scale: 0.9, y: 4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: -4 }}
+              transition={{ duration: 0.16, ease: EASE }}
+            >
+              {busy ? (
+                <Button variant="danger" onClick={onCancel} aria-label="Stop analysis">
+                  <Square className="size-3.5 fill-current" aria-hidden /> Stop
+                </Button>
+              ) : (
+                <Button variant="primary" onClick={onSubmit} disabled={tooShort || tooLong} title="Analyse (Ctrl/⌘ + Enter)">
+                  Analyse
+                  <span aria-hidden className="hidden items-center gap-0.5 rounded-sm bg-white/15 px-1 text-[10px] sm:inline-flex">
+                    <CornerDownLeft className="size-2.5" aria-hidden />
+                  </span>
+                  <ArrowUp className="size-4 sm:hidden" aria-hidden />
+                </Button>
+              )}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </div>
 
-      {!busy && (
-        <div className="mt-3 border-t border-line pt-3">
-          <p className="eyebrow mb-2">Example scenarios</p>
-          <div className="flex flex-col gap-1.5">
-            {EXAMPLES[domain].slice(0, 3).map((example) => (
-              <button
-                key={example}
-                onClick={() => {
-                  onQuery(example);
-                  textarea.current?.focus();
-                }}
-                className="rounded-sm border border-line px-2.5 py-1.5 text-left text-[13px] leading-snug text-muted transition-colors hover:border-line-strong hover:bg-surface-2 hover:text-ink"
-              >
-                <span className="line-clamp-2">{example}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!busy && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.3, ease: EASE }}
+            className="overflow-hidden"
+          >
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="eyebrow mb-2">Example scenarios</p>
+              <motion.div key={domain} variants={list(0.05, 0)} initial="hidden" animate="show" className="flex flex-col gap-1.5">
+                {EXAMPLES[domain].slice(0, 3).map((example) => (
+                  <motion.button
+                    variants={item}
+                    key={example}
+                    onClick={() => {
+                      onQuery(example);
+                      textarea.current?.focus();
+                    }}
+                    className="press rounded-sm border border-line bg-surface/60 px-2.5 py-1.5 text-left text-[13px] leading-snug text-muted hover:border-line-strong hover:bg-surface-2 hover:text-ink"
+                  >
+                    <span className="line-clamp-2">{example}</span>
+                  </motion.button>
+                ))}
+              </motion.div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

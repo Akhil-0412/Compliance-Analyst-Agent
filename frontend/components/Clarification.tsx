@@ -5,6 +5,7 @@ import { CircleHelp, SkipForward } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ClarificationQuestion } from "@/types/api";
 import { Button, cn } from "@/components/ui";
+import { item, list } from "@/components/motion";
 
 const QUICK = ["Yes", "No", "Not sure"];
 
@@ -30,9 +31,7 @@ export function Clarification({ reason, questions, onSubmit, onSkip }: Props) {
     ]);
 
   return (
-    <motion.section
-      initial={{ y: 8 }}
-      animate={{ y: 0 }}
+    <section
       className="card overflow-hidden"
       aria-labelledby="clarify-title"
     >
@@ -46,7 +45,10 @@ export function Clarification({ reason, questions, onSubmit, onSkip }: Props) {
         </div>
       </div>
 
-      <form
+      <motion.form
+        variants={list(0.09, 0.15)}
+        initial="hidden"
+        animate="show"
         className="space-y-5 p-5"
         onSubmit={(e) => {
           e.preventDefault();
@@ -54,7 +56,7 @@ export function Clarification({ reason, questions, onSubmit, onSkip }: Props) {
         }}
       >
         {questions.map((q, i) => (
-          <fieldset key={q.id}>
+          <motion.fieldset variants={item} key={q.id}>
             <legend className="mb-2 flex gap-2 text-sm font-medium">
               <span className="grid size-5 shrink-0 place-items-center rounded-sm bg-surface-2 font-mono text-[11px] text-muted">{i + 1}</span>
               {q.text}
@@ -67,8 +69,8 @@ export function Clarification({ reason, questions, onSubmit, onSkip }: Props) {
                   onClick={() => set(q.id, answers[q.id] === option ? "" : option)}
                   aria-pressed={answers[q.id] === option}
                   className={cn(
-                    "rounded-sm border px-3 py-1 text-[13px] transition-colors",
-                    answers[q.id] === option ? "border-accent bg-accent-soft text-accent-text" : "border-line text-muted hover:border-line-strong hover:text-ink",
+                    "press rounded-sm border px-3 py-1 text-[13px]",
+                    answers[q.id] === option ? "border-accent bg-accent-soft text-accent-text shadow-[0_0_0_3px_var(--glow)]" : "border-line text-muted hover:border-line-strong hover:text-ink",
                   )}
                 >
                   {option}
@@ -79,13 +81,13 @@ export function Clarification({ reason, questions, onSubmit, onSkip }: Props) {
                 onChange={(e) => set(q.id, e.target.value)}
                 placeholder="or type an answer…" name={`answer-${q.id}`} autoComplete="off"
                 aria-label={`Answer to: ${q.text}`}
-                className="min-w-[180px] flex-1 rounded-sm border border-line bg-surface px-2.5 py-1 text-[13px] placeholder:text-faint focus-visible:border-accent"
+                className="field min-w-[180px] flex-1 rounded-sm border border-line bg-surface px-2.5 py-1 text-[13px] placeholder:text-faint"
               />
             </div>
-          </fieldset>
+          </motion.fieldset>
         ))}
 
-        <div>
+        <motion.div variants={item}>
           <label htmlFor="extra" className="mb-1.5 block text-sm font-medium">
             Anything else relevant? <span className="font-normal text-faint">(optional)</span>
           </label>
@@ -94,20 +96,20 @@ export function Clarification({ reason, questions, onSubmit, onSkip }: Props) {
             value={extra}
             onChange={(e) => setExtra(e.target.value)}
             rows={2}
-            className="w-full resize-y rounded-sm border border-line bg-surface px-3 py-2 text-sm placeholder:text-faint focus-visible:border-accent"
+            className="field w-full resize-y rounded-sm border border-line bg-surface px-3 py-2 text-sm placeholder:text-faint"
             name="extra" autoComplete="off" placeholder="e.g. the recipient confirmed deletion within an hour…"
           />
-        </div>
+        </motion.div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        <motion.div variants={item} className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
           <Button type="button" variant="ghost" onClick={onSkip}>
             <SkipForward className="size-4" aria-hidden /> Skip — analyse with stated assumptions
           </Button>
           <Button type="submit" variant="primary" disabled={!answered.length && !extra.trim()}>
             Continue analysis
           </Button>
-        </div>
-      </form>
-    </motion.section>
+        </motion.div>
+      </motion.form>
+    </section>
   );
 }

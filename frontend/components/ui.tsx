@@ -28,8 +28,8 @@ export function Badge({ tone = "neutral", className, children, title }: { tone?:
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-ink text-bg hover:brightness-125 disabled:bg-surface-3 disabled:text-faint",
-  secondary: "bg-surface border border-line text-ink hover:bg-surface-2 hover:border-line-strong",
+  primary: "bg-ink text-bg shadow-[0_1px_0_rgb(255_255_255/0.15)_inset,0_6px_14px_-6px_rgb(20_40_34/0.5)] hover:brightness-125 disabled:bg-surface-3 disabled:text-faint disabled:shadow-none",
+  secondary: "bg-surface border border-line text-ink shadow-[var(--elev-1)] hover:bg-surface-2 hover:border-line-strong",
   ghost: "text-muted hover:text-ink hover:bg-surface-2",
   danger: "bg-bad-soft text-bad hover:brightness-95",
 };
@@ -39,7 +39,7 @@ export function Button({ variant = "secondary", className, ...props }: ButtonHTM
     <button
       {...props}
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-sm px-3 py-1.5 text-sm font-medium transition-[background,color,filter,border-color] disabled:cursor-not-allowed",
+        "press inline-flex items-center justify-center gap-1.5 rounded-sm px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed",
         VARIANTS[variant],
         className,
       )}

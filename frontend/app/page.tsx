@@ -1,12 +1,13 @@
 "use client";
 
-import { MotionConfig } from "framer-motion";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useCallback, useEffect, useState } from "react";
 import { Clarification } from "@/components/Clarification";
 import { Composer } from "@/components/Composer";
 import { EmptyState } from "@/components/EmptyState";
 import { Header } from "@/components/Header";
 import { HistoryPanel } from "@/components/HistoryPanel";
+import { stage } from "@/components/motion";
 import { Pipeline } from "@/components/Pipeline";
 import { ResultView, WorkingSkeleton } from "@/components/ResultView";
 import { getHealth } from "@/lib/api";
@@ -82,7 +83,9 @@ export default function Home() {
               onSubmit={submit}
               onCancel={cancel}
             />
-            {state.steps.length > 0 && <Pipeline steps={state.steps} startedAt={state.startedAt} finishedAt={state.finishedAt} />}
+            <AnimatePresence initial={false}>
+              {state.steps.length > 0 && <Pipeline key="trace" steps={state.steps} startedAt={state.startedAt} finishedAt={state.finishedAt} />}
+            </AnimatePresence>
             <HistoryPanel
               items={history}
               onOpen={open}
@@ -97,24 +100,27 @@ export default function Home() {
             <p className="sr-only" role="status" aria-live="polite">
               {state.phase === "running" ? (running ? `${running.label}…` : "Starting analysis…") : state.phase === "clarifying" ? "More information needed." : state.phase === "done" ? "Analysis complete." : ""}
             </p>
-            {state.phase === "idle" && <EmptyState health={health} />}
-            {state.phase === "running" && <WorkingSkeleton label={running ? `${running.label}…` : "Starting analysis…"} />}
-            {state.phase === "clarifying" && state.clarification && (
-              <Clarification
-                key={state.threadId}
-                reason={state.clarification.reason}
-                questions={state.clarification.questions}
-                onSubmit={(answers) => answer(answers, false)}
-                onSkip={() => answer([], true)}
-              />
-            )}
-            {state.phase === "done" && state.result && (
-              <ResultView
-                result={state.result}
-                onNew={startOver}
-                onRetry={state.query ? () => analyze(state.query, state.domain) : undefined}
-              />
-            )}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div key={state.phase === "clarifying" ? `c-${state.threadId}` : state.phase} variants={stage} initial="initial" animate="animate" exit="exit">
+                {state.phase === "idle" && <EmptyState health={health} />}
+                {state.phase === "running" && <WorkingSkeleton label={running ? `${running.label}…` : "Starting analysis…"} />}
+                {state.phase === "clarifying" && state.clarification && (
+                  <Clarification
+                    reason={state.clarification.reason}
+                    questions={state.clarification.questions}
+                    onSubmit={(answers) => answer(answers, false)}
+                    onSkip={() => answer([], true)}
+                  />
+                )}
+                {state.phase === "done" && state.result && (
+                  <ResultView
+                    result={state.result}
+                    onNew={startOver}
+                    onRetry={state.query ? () => analyze(state.query, state.domain) : undefined}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
           </section>
         </main>
       </div>

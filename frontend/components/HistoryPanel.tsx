@@ -33,7 +33,7 @@ export function HistoryPanel({ items, onOpen, onClear }: { items: HistoryItem[];
           <li key={item.id}>
             <button
               onClick={() => onOpen(item)}
-              className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
+              className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left transition-[background-color,transform] duration-200 hover:translate-x-0.5 hover:bg-surface-2 active:scale-[0.99]"
             >
               <Marker item={item} />
               <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{item.query}</span>

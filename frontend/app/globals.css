@@ -30,6 +30,13 @@
   --risk-critical: #b4232c;
   --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.05);
   --shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 4px 16px -4px rgb(16 24 40 / 0.08);
+  --elev-1: 0 1px 0 rgb(255 255 255 / 0.7) inset, 0 1px 2px rgb(20 40 34 / 0.06), 0 6px 18px -8px rgb(20 40 34 / 0.12);
+  --elev-2: 0 1px 0 rgb(255 255 255 / 0.8) inset, 0 2px 4px rgb(20 40 34 / 0.06), 0 16px 36px -14px rgb(20 40 34 / 0.22);
+  --glass: color-mix(in oklab, var(--bg) 68%, transparent);
+  --glass-line: color-mix(in oklab, var(--line-strong) 45%, transparent);
+  --grain-opacity: 0.055;
+  --glow: color-mix(in oklab, var(--accent) 22%, transparent);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-theme="dark"] {
@@ -59,6 +66,9 @@
   --risk-critical: #ff6b6b;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px -8px rgb(0 0 0 / 0.5);
+  --elev-1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 20px -10px rgb(0 0 0 / 0.55);
+  --elev-2: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 2px 4px rgb(0 0 0 / 0.4), 0 20px 40px -16px rgb(0 0 0 / 0.7);
+  --grain-opacity: 0.09;
 }
 
 @theme inline {
@@ -95,10 +105,15 @@
 /* ---------- Base ---------- */
 html {
   background: var(--bg);
+  scroll-behavior: smooth;
+  interpolate-size: allow-keywords;
 }
 
 body {
-  background: var(--bg);
+  background:
+    radial-gradient(1100px 420px at 78% -8%, color-mix(in oklab, var(--accent) 9%, transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -115,12 +130,97 @@ body {
   border-radius: 2px;
 }
 
-/* Sheets are flat paper separated by hairlines: no shadows, no glow, tight corners. */
+/* Sheets of paper: hairline border, ink head-rule, layered soft elevation that lifts on hover. */
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-top: 2px solid var(--ink);
-  border-radius: 2px;
+  border-radius: 3px;
+  box-shadow: var(--elev-1);
+  transition: box-shadow 0.35s var(--ease-out), border-color 0.35s var(--ease-out), transform 0.35s var(--ease-out);
+}
+.card:hover {
+  box-shadow: var(--elev-2);
+}
+
+/* Frosted glass: sticky header and command surfaces. */
+.glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  backdrop-filter: blur(16px) saturate(1.5);
+  border-bottom: 1px solid var(--glass-line);
+  transition: box-shadow 0.3s var(--ease-out), background-color 0.3s;
+}
+.glass[data-stuck="true"] {
+  box-shadow: 0 8px 24px -14px rgb(20 40 34 / 0.35);
+}
+
+/* Paper grain overlay. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+[data-theme="dark"] body::before {
+  mix-blend-mode: screen;
+}
+
+/* Fields morph on focus: border to accent, soft halo. */
+.field {
+  transition: border-color 0.25s var(--ease-out), box-shadow 0.25s var(--ease-out), background-color 0.25s;
+}
+.field:hover {
+  border-color: var(--line-strong);
+}
+.field:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--glow);
+}
+
+/* Press feedback for all buttons. */
+.press {
+  transition: transform 0.18s var(--ease-out), background-color 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.25s var(--ease-out), filter 0.2s;
+}
+.press:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+.press:not(:disabled):active {
+  transform: translateY(0) scale(0.97);
+}
+
+/* Shimmer for skeletons. */
+.shimmer {
+  background: linear-gradient(100deg, var(--surface-3) 30%, color-mix(in oklab, var(--surface-3) 40%, var(--surface)) 50%, var(--surface-3) 70%);
+  background-size: 220% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+@keyframes shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+
+/* Smooth open/close for <details>. */
+details::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition: block-size 0.35s var(--ease-out), content-visibility 0.35s allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+}
+.src-flash {
+  animation: flash 1.4s var(--ease-out);
+}
+@keyframes flash {
+  0% { box-shadow: 0 0 0 0 var(--glow); border-color: var(--accent); }
+  30% { box-shadow: 0 0 0 5px var(--glow); border-color: var(--accent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
 }
 
 .eyebrow {
@@ -212,6 +312,10 @@ details > summary::-webkit-details-marker {
   }
   .card {
     break-inside: avoid;
+    box-shadow: none;
+  }
+  body::before {
+    display: none;
   }
   details > :not(summary) {
     display: block !important;
@@ -223,6 +327,8 @@ details > summary::-webkit-details-marker {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
