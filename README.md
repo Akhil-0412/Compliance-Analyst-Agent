@@ -1,93 +1,153 @@
-# Compliance Analyst Agent 🛡️
+# Compliance Analyst
 
-**Agentic Compliance** is an autonomous regulatory oversight system that analyzes real-world scenarios against complex legal frameworks like GDPR, CCPA, and FDA regulations. It uses a sophisticated **LangGraph multi-agent architecture** combined with a robust **Next.js frontend** to provide real-time, explainable compliance risk assessments.
+**An agent that analyses real-world scenarios against the GDPR, the California CCPA/CPRA and US FDA rules — and proves every citation.**
 
-![Demo](https://img.shields.io/badge/Status-Active-brightgreen) ![License](https://img.shields.io/badge/License-MIT-blue)
+Describe a situation ("we emailed a customer spreadsheet to the wrong supplier"). You get a risk rating, the provisions that
+apply — quoted from the official statute text — concrete next steps with legal deadlines, and a governance decision on
+whether a qualified human must sign it off. Nothing the model cites is taken on trust: each citation is resolved against
+the regulation itself, and anything the model quoted from memory is looked up and re-checked against the real wording.
 
-## ✨ Core Features
-
-1. **Agentic Reasoning Pipeline:**
-   - **Guardrail Node:** Validates intent and prevents off-topic or malicious prompts.
-   - **Hybrid Retrieval (RAG):** Uses FAISS to pull highly relevant regulatory clauses (e.g., specific GDPR Subsections) based on domain-specific logic.
-   - **Clarification Multi-turn Flow:** Detects ambiguous queries and prompts the user with interactive follow-up questions before providing an analysis.
-   - **Citation Validator:** Ensures the LLM's response accurately reflects the cited law without hallucination.
-   - **Governance Gate:** Applies strict business rules and overrides (e.g., blocking high-risk actions).
-2. **Server-Sent Events (SSE) Streaming:** Real-time visibility into the agent's thought process directly on the frontend.
-3. **Structured Outputs:** Returns strongly-typed JSON containing risk levels, explicit legal references, and executive summaries.
+![CI](https://github.com/Akhil-0412/Compliance-Analyst-Agent/actions/workflows/ci.yml/badge.svg)
 
 ---
 
-## 🏗️ Architecture
+## What makes it different
 
-The repository is modularized into two distinct services:
+| | |
+|---|---|
+| **Grounded in the actual law** | Full GDPR (99 articles, 414 clauses — EU Publications Office) and CCPA/CPRA (46 sections, Cal. Civ. Code §1798) corpora, rebuilt reproducibly by `scripts/build_corpus.py`. FDA questions are grounded in live search restricted to fda.gov, ecfr.gov and other official sites. |
+| **Citation verification, not citation theatre** | Every reasoning step names exactly one provision. The validator resolves it at clause level: hallucinated paragraphs (e.g. "Art. 17(4)") are rejected, and provisions cited from memory are fetched and the analysis re-run against their text. "Verified" means the model actually saw those words. |
+| **Agentic, but bounded** | A LangGraph state machine: retrieve → assess → (ask the user) → analyse → validate → look up → re-analyse → govern, capped at 3 analysis passes. |
+| **Human-in-the-loop** | When missing facts would change the outcome (was the laptop encrypted?), the graph *pauses* with LangGraph `interrupt()` and resumes from its checkpoint with your answers. |
+| **Deterministic governance** | High/critical risk, confidence below 70%, unresolved citation issues, web-only sources, or reliance on breach-notification / penalty provisions → human review, with the triggering rule spelled out. A model that under-rates a notifiable breach cannot auto-approve it. |
+| **Privacy by design** | Emails, phone numbers, card/IBAN/SSN numbers, IPs and titled names are redacted *before* anything reaches an LLM, a trace or a checkpoint. Finished conversations are deleted from memory immediately. |
+| **Resilient model access** | One OpenAI-compatible client covers Groq, OpenRouter, OpenAI and Gemini. Revoked keys are detected at start-up, out-of-credit models are skipped, truncated outputs are retried with a larger budget — the request keeps going. |
+| **Fast retrieval without PyTorch** | BM25 + ONNX embeddings (fastembed, `bge-small-en-v1.5`) + expert routing rules, fused with Reciprocal Rank Fusion. ~5–10 ms per query; vectors are cached and baked into the Docker image. |
 
-### 1. `backend/` (FastAPI + LangGraph + FAISS + Groq)
-The intelligence engine. It builds and executes the compliance reasoning graph.
-- **`agent/graph.py`**: The core StateGraph definition.
-- **`agent/nodes.py`**: The individual reasoning steps (Retrieve, Clarify, LLM, Validate).
-- **`backend/main.py`**: The FastAPI server exposing standard and SSE streaming endpoints.
-- **`data/`**: Processed regulatory texts and embeddings.
+## How a request flows
 
-### 2. `frontend/` (Next.js + Tailwind + Framer Motion)
-The glassmorphic, interactive user interface.
-- **Streaming UI:** Consumes the backend SSE stream to visualize node transitions in real-time.
-- **Clarification Cards:** Interactive UI that prompts users for missing context.
-- **Results Dashboard:** Displays risk levels (Low/Medium/High) with corresponding color mapping, the executive summary, and the structured regulatory mapping.
+```mermaid
+flowchart LR
+    U([Scenario]) --> P[Redact PII] --> G{Guardrail}
+    G -- evasion --> B([Declined])
+    G -- small talk --> C([Chat reply])
+    G -- analysis --> R[Retrieve<br/>BM25 + dense + rules]
+    R --> A{Missing facts?}
+    A -- yes --> Q[[Ask user ⏸ interrupt]] --> R
+    A -- no --> L[Analyse<br/>structured JSON]
+    L --> V{Validate citations}
+    V -- cited from memory --> X[Look up provision] --> L
+    V -- other issues, attempts left --> L
+    V -- pass / attempts exhausted --> GOV[Governance gate] --> M([Memo: risk · actions · sources])
+```
 
----
+Every node streams progress to the UI over Server-Sent Events, so the user watches the agent work in real time.
 
-## 🚀 Quick Start
+## Architecture
 
-### Prerequisites
-- Node.js 18+
-- Python 3.10+
-- [Groq API Key](https://console.groq.com/) (for fast LLM inference)
+```
+backend/                     FastAPI + LangGraph (Python 3.12)
+  app/main.py                HTTP API, SSE, rate limiting, optional API key
+  app/agent/                 graph.py · nodes.py · prompts.py · runner.py (stream protocol, thread lifecycle)
+  app/retrieval/             corpus model · hybrid index · citation parser · expert rules · FDA web search
+  app/validation.py          clause-level citation verification
+  app/governance.py          deterministic review policy
+  app/privacy.py             PII redaction
+  app/llm.py                 multi-provider failover + schema-validated JSON
+  app/observability.py       optional Langfuse v4 tracing (LLM generations with token usage)
+  data/corpus/               gdpr.json, ccpa.json (generated from official sources)
+  scripts/build_corpus.py    rebuilds the corpora from EUR-Lex / leginfo
+  tests/                     108 offline tests (scripted LLM, no keys needed)
+  evals/                     live golden-set evaluation against real models
 
-### 1. Start the Backend
+frontend/                    Next.js 16 · React 19 · Tailwind 4
+  app/page.tsx               analyst workbench
+  app/api/[...path]/route.ts same-origin proxy to the backend (SSE pass-through, keeps secrets server-side)
+  components/                Composer · Pipeline (live trace) · Clarification · ResultView (memo) · History
+  lib/                       SSE client · session reducer · Markdown export
+```
+
+## Quick start
+
+**Backend**
 
 ```bash
 cd backend
-python -m venv .venv
-# Activate the virtual environment:
-# Windows: .venv\Scripts\activate
-# Mac/Linux: source .venv/bin/activate
-
-pip install -r requirements.txt
-
-# Create a .env file and add your keys
-echo "GROQ_API_KEY=your_key_here" > .env
-
-# Run the FastAPI server
-python app.py
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env                                   # add at least one LLM key
+uvicorn app.main:app --reload --port 8000
 ```
-*The backend runs on `http://127.0.0.1:8085`*
 
-### 2. Start the Frontend
+**Frontend**
 
 ```bash
 cd frontend
 npm install
-
-# Run the Next.js dev server
-npm run dev
+npm run dev                                            # http://localhost:3000, proxies to :8000
 ```
-*The frontend runs on `http://localhost:3000`*
 
----
+Set `BACKEND_URL` in `frontend/.env.local` if the backend is not on `http://127.0.0.1:8000`.
+The frontend needs **no** LLM keys — they belong to the backend only.
 
-## 🔍 Example Scenarios to Try
+### Configuration
 
-- **Clear Scenario:** *"Is email considered personal data under GDPR?"*
-  - The agent will immediately retrieve Article 4(1), synthesize the analysis, and return a Low/Medium risk assessment.
+| Variable | Where | Purpose |
+|---|---|---|
+| `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY` | backend | At least one. Tried in that order with automatic failover. |
+| `LLM_BASE_URL` + `LLM_API_KEY` | backend | Optional OpenAI-compatible router. Example: `LLM_BASE_URL=https://api.tokenrouter.com/v1` (reasoning model; `max_tokens` is floored to 2048 for this provider, and empty replies fail over). |
+| `GROQ_MODELS`, `OPENROUTER_MODELS`, … `*_FAST_MODELS` | backend | Override model lists (comma-separated). |
+| `TAVILY_API_KEY` | backend | Enables FDA web grounding. |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | backend | Optional tracing. |
+| `API_KEY` | backend | If set, every request must carry `X-API-Key`. |
+| `RATE_LIMIT_PER_MINUTE` (20), `ALLOWED_ORIGINS`, `MAX_QUERY_CHARS` | backend | Public-deployment hardening. |
+| `BACKEND_URL`, `BACKEND_API_KEY` | frontend | Where the proxy sends requests, and the matching key. |
 
-- **Ambiguous Scenario:** *"We lost patient data."*
-  - The `clarify` node will detect missing context. The frontend will display follow-up questions like: *Was the data encrypted? How many records were lost?* Once answered, the pipeline resumes with enriched context.
+See `backend/.env.example` for the full list.
 
----
+## API
 
-## 🛠️ Tech Stack
-- **AI/Agents**: LangGraph, FAISS, Instructor (Structured Outputs), Groq
-- **Backend API**: FastAPI, Uvicorn, Python `asyncio`
-- **Frontend**: Next.js (App Router), React, Tailwind CSS, Framer Motion, Lucide Icons
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/health` | Model providers (live/disabled), corpus stats, index status |
+| `POST` | `/api/analyze/stream` | `{query, domain}` → SSE stream |
+| `POST` | `/api/analyze/resume` | `{thread_id, answers[], skip}` → SSE stream after clarification |
+| `POST` | `/api/analyze` | Same as stream, returns the final event as JSON |
 
-This project is built for high-stakes, explainable AI workflows where accurate citation and autonomous decision-making are critical.
+Stream events (`data:` JSON lines): `session` · `step` (`running|done|waiting|error`, with timing) · `detail` ·
+`clarification` · `result` (`analysis | chat | blocked | error`) · `error` · `done`. Interactive docs at `/docs`.
+
+## Tests and evaluation
+
+```bash
+cd backend && pytest -q                       # 108 offline tests: graph flows, validator, governance,
+                                              # failover, redaction, guardrails, retrieval quality, API
+python -m evals.run_evals                     # live golden set (uses your API quota)
+cd frontend && npm run lint && npx tsc --noEmit && npm run build
+```
+
+CI runs the offline suite and the frontend checks on every push and pull request.
+
+## Deployment
+
+- **Backend → Hugging Face Space (Docker).** Add a `HF_TOKEN` secret and an `HF_SPACE` variable to the GitHub repo;
+  `.github/workflows/deploy-backend.yml` publishes `backend/` on every push to `main` that touches it. The image bakes in the
+  embedding model and corpus vectors, so cold starts need no downloads.
+- **Frontend → Vercel.** Root directory `frontend`, set `BACKEND_URL` (and `BACKEND_API_KEY` if used).
+
+## Design notes
+
+- **Why no FAISS or PyTorch?** The corpus is ~600 clauses. `IndexFlatL2` is exact brute force — the same as one NumPy
+  matrix product — and ONNX embeddings remove a multi-gigabyte CUDA dependency from the image.
+- **Why an in-memory checkpointer?** Threads exist only to bridge a clarification round-trip. They are deleted on
+  completion and expire after 30 minutes, so no user scenario persists on disk.
+- **Why rules on top of the model?** Language models are good at legal reasoning and bad at knowing what they don't
+  know. Retrieval rules make sure the governing provisions are on the table; the validator and governance gate make
+  sure conclusions are traceable and that risky ones reach a human.
+
+## Limitations
+
+Decision support, not legal advice. Corpora are point-in-time snapshots (see `retrieved_at` in each JSON file; re-run
+`scripts/build_corpus.py` to refresh). Recitals, delegated acts, regulator guidance and case law are not in the statute
+corpora; FDA coverage depends on web search. Results depend on the configured model — larger models follow the
+risk rubric more consistently.

@@ -1,24 +1,27 @@
-# Use the official Python fast alpine image as base
-FROM python:3.10-slim
+# Backend image — also the Hugging Face Space definition (sdk: docker, port 7860).
+FROM python:3.12-slim
 
-# Create a user to avoid running as root (Hugging Face Space requirement)
-RUN useradd -m -u 1000 user
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PORT=7860
+
+# Hugging Face Spaces run containers as uid 1000.
+RUN useradd -m -u 1000 user && mkdir -p /home/user/app/data/cache && chown -R user:user /home/user/app
 USER user
-ENV HOME=/home/user \
-    PATH=/home/user/.local/bin:$PATH
+ENV HOME=/home/user PATH=/home/user/.local/bin:$PATH
+WORKDIR /home/user/app
 
-# Create the working directory
-WORKDIR $HOME/app
-
-# Copy the requirements file and install dependencies
 COPY --chown=user requirements.txt .
-RUN pip install --no-cache-dir --upgrade -r requirements.txt
+RUN pip install --user --upgrade pip && pip install --user -r requirements.txt
 
-# Copy the entire backend directory into the container
-COPY --chown=user . .
+COPY --chown=user app ./app
+COPY --chown=user data/corpus ./data/corpus
+COPY --chown=user scripts ./scripts
 
-# Expose the standard Hugging Face Space port
+# Bake the embedding model and corpus vectors into the image: no download at start-up.
+RUN python -m scripts.warmup
+
 EXPOSE 7860
-
-# Run the uvicorn server binding to 0.0.0.0 and port 7860
-CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "7860"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD python -c "import urllib.request,os;urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/api/health',timeout=4)"
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]

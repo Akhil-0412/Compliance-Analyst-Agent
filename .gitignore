@@ -1,10 +1,30 @@
+# Secrets — keep keys in .env files or platform secret stores, never in commands or logs
+.env
+.env.*
+!.env.example
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+backend/data/cache/
+
+# Node / Next.js
 node_modules/
 .next/
-.env
-backend/.env
-frontend/.env
-__pycache__/
-.venv/
+out/
+*.tsbuildinfo
+next-env.d.ts
+.vercel/
+.vercel_python_packages/
+
+# Local debris
+*.log
+*.db
 diag_output.txt
-backend_debug.log
-checkpoints.db
+push_*.txt
+status.txt
+.DS_Store
