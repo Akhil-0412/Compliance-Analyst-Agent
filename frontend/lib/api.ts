@@ -1,274 +1,86 @@
-import { ComplianceResponse } from "@/types/api";
+import type { Domain, Health, StreamEvent } from "@/types/api";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api';
+// Same-origin calls; app/api/[...path]/route.ts forwards them to the Python backend.
+const BASE = "/api";
 
-export async function analyzeQuery(query: string): Promise<ComplianceResponse> {
-    try {
-        console.log("SENDING REQUEST TO:", `${API_URL}/analyze`);
-        console.log("PAYLOAD:", JSON.stringify({ query }));
-
-        const res = await fetch(`${API_URL}/analyze`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({ query }),
-        });
-
-        if (!res.ok) {
-            const errorData = await res.json().catch(() => ({}));
-            throw new Error(errorData.detail || "Analysis request failed");
-        }
-
-        const data = await res.json();
-
-        // Map python's 'gdpr_subsection' back to 'article' and 'regulation' for the frontend TS types.
-        if (data.reasoning_map && Array.isArray(data.reasoning_map)) {
-            data.reasoning_map = data.reasoning_map.map((node: any) => ({
-                ...node,
-                regulation: node.regulation || "GDPR",
-                article: node.article || node.gdpr_subsection || "General"
-            }));
-        }
-
-        // Re-construct the expected Analysis and Decision wrapper
-        let decision: ComplianceResponse["decision"] = "REVIEW_REQUIRED";
-        if (data.needs_clarification) decision = "CLARIFICATION_REQUIRED";
-        else if (data.risk_level === "High") decision = "BLOCKED";
-        else if (data.risk_level === "Low") decision = "AUTO_APPROVED";
-
-        return {
-            decision,
-            analysis: data
-        } as ComplianceResponse;
-    } catch (error) {
-        console.error("API Error:", error);
-        throw error;
-    }
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
 }
 
-
-// --- SSE Node Transition Event ---
-export interface NodeEvent {
-    event: "node";
-    node: string;
-    label: string;
-    retry_count: number;
+async function describeError(res: Response): Promise<string> {
+  try {
+    const body = await res.json();
+    if (typeof body.detail === "string") return body.detail;
+    if (Array.isArray(body.detail)) {
+      const first = body.detail[0];
+      if (first?.loc?.includes("query")) {
+        return first.type === "string_too_long" ? "That scenario is too long — please shorten it." : "Please describe the scenario in a little more detail.";
+      }
+      return first?.msg ?? "The request was rejected.";
+    }
+  } catch {
+    /* fall through */
+  }
+  return res.status === 502 ? "The analysis service is unreachable." : `Request failed (${res.status}).`;
 }
 
-// --- SSE Streaming Consumer ---
-export async function analyzeQueryStream(
-    query: string,
-    onNodeUpdate: (event: NodeEvent) => void,
-    domain: string = "GDPR",
-    threadId: string = "default"
-): Promise<ComplianceResponse> {
-    const res = await fetch(`${API_URL}/chat/stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, domain, thread_id: threadId }),
-    });
-
-    if (!res.ok) {
-        throw new Error(`Stream request failed: ${res.status}`);
+async function* readEvents(res: Response): AsyncGenerator<StreamEvent> {
+  if (!res.body) throw new ApiError("The server returned an empty response.", res.status);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
+    let boundary: number;
+    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      const data = block
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).replace(/^ /, ""))
+        .join("\n");
+      if (!data) continue; // keep-alive comment
+      try {
+        yield JSON.parse(data) as StreamEvent;
+      } catch {
+        /* ignore malformed frame */
+      }
     }
-
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error("No readable stream");
-
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let finalData: any = null;
-
-    while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        // Normalize line endings (proxy may send \r\n)
-        buffer = buffer.replace(/\r\n/g, "\n");
-
-        // SSE events are separated by double newlines
-        const events = buffer.split("\n\n");
-        buffer = events.pop() || "";
-
-        for (const eventBlock of events) {
-            const lines = eventBlock.split("\n");
-            let dataLine = "";
-
-            for (const line of lines) {
-                if (line.startsWith("data:")) {
-                    dataLine = line.slice(5).trim();
-                }
-            }
-
-            if (!dataLine || dataLine === "[DONE]") continue;
-
-            try {
-                const parsed = JSON.parse(dataLine);
-
-                if (parsed.event === "node") {
-                    onNodeUpdate(parsed as NodeEvent);
-                } else if (parsed.event === "result") {
-                    finalData = parsed.data;
-                } else if (parsed.event === "error") {
-                    throw new Error(parsed.data?.message || "Stream error");
-                }
-            } catch (e) {
-                if (e instanceof SyntaxError) continue; // Skip malformed JSON
-                throw e;
-            }
-        }
-    }
-
-    if (!finalData) {
-        throw new Error("Stream ended without result");
-    }
-
-    // Handle clarification response (type: "clarification")
-    if (finalData.type === "clarification") {
-        return {
-            decision: "CLARIFICATION_REQUIRED",
-            analysis: {
-                needs_clarification: true,
-                missing_preconditions: [],
-                clarification_options: finalData.options || [],
-                reasoning_map: [],
-                risk_level: "Unknown",
-                confidence: 0,
-                summary: finalData.summary || "Additional context is needed.",
-            },
-            clarification: finalData,
-        } as ComplianceResponse;
-    }
-
-    // Transform to ComplianceResponse (same logic as analyzeQuery)
-    const data = finalData;
-
-    // Normalize risk_level: backend sends lowercase ("low"), frontend expects Title Case ("Low")
-    if (data.risk_level && typeof data.risk_level === "string") {
-        data.risk_level = data.risk_level.charAt(0).toUpperCase() + data.risk_level.slice(1).toLowerCase();
-    }
-
-    if (data.reasoning_map && Array.isArray(data.reasoning_map)) {
-        data.reasoning_map = data.reasoning_map.map((node: any) => ({
-            ...node,
-            regulation: node.regulation || "GDPR",
-            article: node.article || node.gdpr_subsection || "General"
-        }));
-    } else {
-        data.reasoning_map = [];
-    }
-
-    data.missing_preconditions = data.missing_preconditions || [];
-
-    let decision: ComplianceResponse["decision"] = "REVIEW_REQUIRED";
-    if (data.needs_clarification) decision = "CLARIFICATION_REQUIRED";
-    else if (data.risk_level === "High") decision = "BLOCKED";
-    else if (data.risk_level === "Low") decision = "AUTO_APPROVED";
-
-    return { decision, analysis: data } as ComplianceResponse;
+  }
 }
 
+async function stream(path: string, body: unknown, onEvent: (e: StreamEvent) => void, signal?: AbortSignal) {
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) throw new ApiError(await describeError(res), res.status);
+  for await (const event of readEvents(res)) onEvent(event);
+}
 
-// --- Submit Followup (after clarification) ---
-export async function submitFollowup(
-    query: string,
-    selectedOptions: string[],
-    customText: string,
-    onNodeUpdate: (event: NodeEvent) => void,
-    domain: string = "GDPR",
-    threadId: string = "default"
-): Promise<ComplianceResponse> {
-    const res = await fetch(`${API_URL}/chat/followup`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            query,
-            domain,
-            thread_id: threadId,
-            selected_options: selectedOptions,
-            custom_text: customText,
-        }),
-    });
+export function startAnalysis(query: string, domain: Domain, onEvent: (e: StreamEvent) => void, signal?: AbortSignal) {
+  return stream("/analyze/stream", { query, domain }, onEvent, signal);
+}
 
-    if (!res.ok) {
-        throw new Error(`Followup request failed: ${res.status}`);
-    }
+export function resumeAnalysis(
+  threadId: string,
+  answers: string[],
+  skip: boolean,
+  onEvent: (e: StreamEvent) => void,
+  signal?: AbortSignal,
+) {
+  return stream("/analyze/resume", { thread_id: threadId, answers, skip }, onEvent, signal);
+}
 
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error("No readable stream");
-
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let finalData: any = null;
-
-    while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        buffer = buffer.replace(/\r\n/g, "\n");
-
-        const events = buffer.split("\n\n");
-        buffer = events.pop() || "";
-
-        for (const eventBlock of events) {
-            const lines = eventBlock.split("\n");
-            let dataLine = "";
-
-            for (const line of lines) {
-                if (line.startsWith("data:")) {
-                    dataLine = line.slice(5).trim();
-                }
-            }
-
-            if (!dataLine || dataLine === "[DONE]") continue;
-
-            try {
-                const parsed = JSON.parse(dataLine);
-
-                if (parsed.event === "node") {
-                    onNodeUpdate(parsed as NodeEvent);
-                } else if (parsed.event === "result") {
-                    finalData = parsed.data;
-                } else if (parsed.event === "error") {
-                    throw new Error(parsed.data?.message || "Stream error");
-                }
-            } catch (e) {
-                if (e instanceof SyntaxError) continue;
-                throw e;
-            }
-        }
-    }
-
-    if (!finalData) {
-        throw new Error("Followup stream ended without result");
-    }
-
-    const data = finalData;
-
-    if (data.risk_level && typeof data.risk_level === "string") {
-        data.risk_level = data.risk_level.charAt(0).toUpperCase() + data.risk_level.slice(1).toLowerCase();
-    }
-
-    if (data.reasoning_map && Array.isArray(data.reasoning_map)) {
-        data.reasoning_map = data.reasoning_map.map((node: any) => ({
-            ...node,
-            regulation: node.regulation || "GDPR",
-            article: node.article || node.gdpr_subsection || "General"
-        }));
-    } else {
-        data.reasoning_map = [];
-    }
-
-    data.missing_preconditions = data.missing_preconditions || [];
-
-    let decision: ComplianceResponse["decision"] = "REVIEW_REQUIRED";
-    if (data.needs_clarification) decision = "CLARIFICATION_REQUIRED";
-    else if (data.risk_level === "High") decision = "BLOCKED";
-    else if (data.risk_level === "Low") decision = "AUTO_APPROVED";
-
-    return { decision, analysis: data } as ComplianceResponse;
+export async function getHealth(signal?: AbortSignal): Promise<Health> {
+  const res = await fetch(`${BASE}/health`, { signal, cache: "no-store" });
+  if (!res.ok) throw new ApiError(await describeError(res), res.status);
+  return res.json();
 }
