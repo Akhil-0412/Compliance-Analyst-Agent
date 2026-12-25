@@ -13,7 +13,7 @@
   --line-strong: #a9aea2;
   --ink: #14181a;
   --muted: #4d5459;
-  --faint: #656c70;
+  --faint: #60676b;
   --accent: #1a5a4c;
   --accent-ink: #ffffff;
   --accent-soft: #e0ede8;
@@ -36,6 +36,7 @@
   --glass-line: color-mix(in oklab, var(--line-strong) 45%, transparent);
   --grain-opacity: 0.055;
   --glow: color-mix(in oklab, var(--accent) 22%, transparent);
+  --marker: #c3ddd5;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -69,6 +70,7 @@
   --elev-1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 20px -10px rgb(0 0 0 / 0.55);
   --elev-2: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 2px 4px rgb(0 0 0 / 0.4), 0 20px 40px -16px rgb(0 0 0 / 0.7);
   --grain-opacity: 0.09;
+  --marker: #24594b;
 }
 
 @theme inline {
@@ -85,6 +87,7 @@
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
   --color-accent-text: var(--accent-text);
+  --color-marker: var(--marker);
   --color-ok: var(--ok);
   --color-ok-soft: var(--ok-soft);
   --color-warn: var(--warn);
@@ -115,7 +118,7 @@ body {
     var(--bg);
   background-attachment: fixed;
   color: var(--ink);
-  font-family: var(--font-sans);
+  font-family: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -250,21 +253,134 @@ details[open]::details-content {
   max-width: 70ch;
 }
 
-/* Inline citation: monospaced, underlined like a legal cross-reference. */
+/* Inline citation. The dotted underline is a link to the text, not a verdict. data-state: "open" =
+   shown in the margin, "absent" = its text is not among the sources. data-weak = a reasoning step
+   could not verify it (dashed, with a warning sign, even while open). */
 .cite {
   font-family: var(--font-plex-mono), ui-monospace, monospace;
   font-size: 0.82em;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   color: var(--accent-text);
-  text-decoration: underline;
-  text-decoration-style: dotted;
-  text-decoration-thickness: 1.5px;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 2px;
   text-underline-offset: 3px;
+  border-radius: 3px;
   cursor: pointer;
 }
-.cite:hover {
+button.cite:hover {
   background: var(--accent-soft);
-  text-decoration-style: solid;
+}
+.cite[data-state="absent"] {
+  color: var(--ink);
+  text-decoration-color: var(--line-strong);
+  cursor: help;
+}
+.cite[data-weak] {
+  color: var(--warn);
+  text-decoration-style: dashed;
+  text-decoration-color: currentColor;
+}
+.cite[data-weak]::after {
+  content: "\26A0\FE0E";
+  font-size: 0.75em;
+  margin-left: 0.15em;
+}
+.cite[data-state="open"],
+button.cite[data-state="open"]:hover {
+  background: var(--marker);
+  color: var(--ink);
+}
+
+/* The highlighter from the folio drawing: marks the provision you are reading, never "correct". */
+.marker {
+  background: linear-gradient(var(--marker), var(--marker)) left / 100% 100% no-repeat;
+  color: var(--ink);
+  border-radius: 2px;
+  padding: 0 0.3em;
+  box-decoration-break: clone;
+  animation: mark 0.5s var(--ease-out);
+}
+@keyframes mark {
+  from { background-size: 0% 100%; }
+}
+
+/* The tie between a reasoning step and its provision. Line style carries the verification
+   status, so an unverified step never looks like a verified one (the text label says it too). */
+.tie {
+  border-left: 3px solid var(--line-strong);
+}
+.tie[data-tone="ok"] {
+  border-left: 3px solid var(--ok);
+}
+.tie[data-tone="warn"] {
+  border-left: 3px dashed var(--warn);
+}
+.tie[data-tone="bad"] {
+  border-left: 4px dotted var(--bad);
+}
+
+/* Gloss sheet: the provision on small screens. */
+dialog.sheet {
+  margin: auto 0 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 85dvh;
+  padding: 0;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: var(--surface);
+  color: var(--ink);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+dialog.sheet::backdrop {
+  background: rgb(20 10 40 / 0.55);
+}
+@media (min-width: 640px) {
+  dialog.sheet {
+    margin: auto;
+    max-width: 640px;
+    border-radius: 6px;
+  }
+}
+
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: -4rem;
+  z-index: 60;
+  background: var(--ink);
+  color: var(--bg);
+  padding: 0.5rem 0.75rem;
+  border-radius: 2px;
+}
+.skip-link:focus {
+  top: 1rem;
+}
+
+button,
+a,
+summary,
+[role="radio"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[id^="src-"] {
+  scroll-margin-top: 5rem;
+}
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
 }
 
 .skip-link {
@@ -319,6 +435,10 @@ details > summary::-webkit-details-marker {
   }
   details > :not(summary) {
     display: block !important;
+  }
+  details::details-content {
+    block-size: auto;
+    content-visibility: visible;
   }
 }
 

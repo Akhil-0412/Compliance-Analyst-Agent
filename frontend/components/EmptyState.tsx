@@ -4,6 +4,8 @@ import { motion } from "framer-motion";
 import { BookOpen, EyeOff, Gavel, SearchCheck, UserCheck } from "lucide-react";
 import type { Health } from "@/types/api";
 import { EASE, item, list } from "@/components/motion";
+import { Badge } from "@/components/ui";
+import { STATUS_META } from "@/lib/format";
 
 const STEPS = [
   {
@@ -32,6 +34,8 @@ const STEPS = [
     body: "High-risk, low-confidence or unverifiable results are routed to human review, with the reasons spelled out.",
   },
 ];
+
+const KEY = ["verified", "not_in_sources", "nonexistent"] as const;
 
 /** Annotated folio: a statute page with ruled text, a bracketed passage and a verification seal. */
 function Folio() {
@@ -78,6 +82,21 @@ export function EmptyState({ health }: { health: Health | null }) {
         </motion.div>
         <Folio />
       </div>
+
+      <section aria-labelledby="key-title" className="mt-9">
+        <h2 id="key-title" className="display text-lg font-semibold">How to read a citation</h2>
+        <ul className="mt-3 grid gap-4 sm:grid-cols-3">
+          {KEY.map((status) => {
+            const { label, tone, hint } = STATUS_META[status];
+            return (
+              <li key={status} data-tone={tone} className="tie pl-3">
+                <Badge tone={tone}>{label}</Badge>
+                <p className="mt-1 text-[13px] leading-relaxed text-muted">{hint}</p>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
 
       <motion.ol variants={list(0.08, 0.5)} initial="hidden" animate="show" className="mt-10 grid gap-x-10 sm:grid-cols-2">
         {STEPS.map(({ icon: Icon, title, body }, i) => (

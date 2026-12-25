@@ -91,7 +91,7 @@ function applyEvent(state: SessionState, e: StreamEvent): SessionState {
     case "clarification":
       return { ...state, phase: "clarifying", threadId: e.thread_id, clarification: { reason: e.reason, questions: e.questions } };
     case "result":
-      return { ...state, phase: "done", result: e.result, finishedAt: Date.now(), steps: settleRunning(state.steps, "done") };
+      return { ...state, phase: "done", result: e.result, finishedAt: Date.now(), steps: settleRunning(state.steps, e.result.type === "error" ? "error" : "done") };
     case "error":
       return { ...state, phase: "done", result: { type: "error", message: e.message }, finishedAt: Date.now(), steps: settleRunning(state.steps, "error") };
     case "done":

@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Clarification } from "@/components/Clarification";
 import { Composer } from "@/components/Composer";
 import { EmptyState } from "@/components/EmptyState";
@@ -13,7 +13,15 @@ import { ResultView, WorkingSkeleton } from "@/components/ResultView";
 import { getHealth } from "@/lib/api";
 import { type HistoryItem, loadHistory, saveHistory } from "@/lib/history";
 import { useAnalysis } from "@/lib/useAnalysis";
+import { cn } from "@/components/ui";
 import type { Domain, Health, Result } from "@/types/api";
+
+const WIDE = "(min-width: 1024px)"; // Tailwind lg
+const subscribeWide = (onChange: () => void) => {
+  const media = window.matchMedia(WIDE);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+};
 
 export default function Home() {
   const [query, setQuery] = useState("");
@@ -67,38 +75,67 @@ export default function Home() {
   };
 
   const running = state.steps.findLast((s) => s.status === "running");
+  const idle = state.phase === "idle";
+  const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => false);
+  const traceBelow = !wide && state.phase === "done";
+  const historyBelow = !wide && !idle;
+
+  const trace = (
+    <AnimatePresence initial={false}>
+      {state.steps.length > 0 && <Pipeline key="trace" steps={state.steps} startedAt={state.startedAt} finishedAt={state.finishedAt} />}
+    </AnimatePresence>
+  );
+  const recent = history.length > 0 && (
+    <HistoryPanel
+      items={history}
+      onOpen={open}
+      onClear={() => {
+        setHistory([]);
+        saveHistory([]);
+      }}
+    />
+  );
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-dvh">
         <Header health={health} offline={offline} onHome={startOver} />
-        <main id="main" className="mx-auto grid max-w-[1440px] grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(340px,400px)_minmax(0,1fr)]">
-          <aside className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:pb-4 scrollbar-thin print:hidden">
+        {offline && (
+          <p role="alert" className="border-b border-bad/40 bg-bad-soft px-4 py-2 text-center text-sm font-medium text-bad print:hidden">
+            The analysis service is not reachable, so new analyses will fail. Saved results still open.
+          </p>
+        )}
+        {/* The rail narrows once an answer needs room for its margin. On phones the finished trace and history are rendered after the answer, so focus order matches what is seen. */}
+        <main
+          id="main"
+          className={cn(
+            "mx-auto flex max-w-[1500px] flex-col gap-5 px-4 py-5 sm:px-6 lg:grid lg:items-start lg:gap-6 lg:py-7",
+            idle ? "lg:grid-cols-[minmax(340px,400px)_minmax(0,1fr)]" : "lg:grid-cols-[minmax(340px,400px)_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]",
+          )}
+        >
+          <div
+            className={cn(
+              "flex min-w-0 flex-col gap-4 print:hidden *:shrink-0",
+              !idle && "scrollbar-thin lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:p-1",
+            )}
+          >
             <Composer
               query={query}
               domain={domain}
               busy={busy}
+              compact={!idle}
               onQuery={setQuery}
               onDomain={setDomain}
               onSubmit={submit}
               onCancel={cancel}
             />
-            <AnimatePresence initial={false}>
-              {state.steps.length > 0 && <Pipeline key="trace" steps={state.steps} startedAt={state.startedAt} finishedAt={state.finishedAt} />}
-            </AnimatePresence>
-            <HistoryPanel
-              items={history}
-              onOpen={open}
-              onClear={() => {
-                setHistory([]);
-                saveHistory([]);
-              }}
-            />
-          </aside>
+            {!traceBelow && trace}
+            {!historyBelow && recent}
+          </div>
 
           <section className="min-w-0" aria-label="Analysis">
             <p className="sr-only" role="status" aria-live="polite">
-              {state.phase === "running" ? (running ? `${running.label}…` : "Starting analysis…") : state.phase === "clarifying" ? "More information needed." : state.phase === "done" ? "Analysis complete." : ""}
+              {state.phase === "running" ? (running ? `${running.label}…` : "Starting analysis…") : state.phase === "clarifying" ? "More information needed." : state.phase === "done" ? (state.result?.type === "error" ? "The analysis couldn't be completed." : "Analysis complete.") : ""}
             </p>
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={state.phase === "clarifying" ? `c-${state.threadId}` : state.phase} variants={stage} initial="initial" animate="animate" exit="exit">
@@ -122,6 +159,12 @@ export default function Home() {
               </motion.div>
             </AnimatePresence>
           </section>
+          {(traceBelow || historyBelow) && (
+            <div className="flex min-w-0 flex-col gap-4 print:hidden">
+              {traceBelow && trace}
+              {historyBelow && recent}
+            </div>
+          )}
         </main>
       </div>
     </MotionConfig>

@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUp, CornerDownLeft, Lock, Square } from "lucide-react";
+import { ArrowUp, ChevronDown, CornerDownLeft, Lock, Square } from "lucide-react";
 import { useRef } from "react";
 import { DOMAINS, EXAMPLES } from "@/lib/format";
 import type { Domain } from "@/types/api";
@@ -20,16 +20,35 @@ interface Props {
   query: string;
   domain: Domain;
   busy: boolean;
+  compact: boolean;
   onQuery: (q: string) => void;
   onDomain: (d: Domain) => void;
   onSubmit: () => void;
   onCancel: () => void;
 }
 
-export function Composer({ query, domain, busy, onQuery, onDomain, onSubmit, onCancel }: Props) {
+export function Composer({ query, domain, busy, compact, onQuery, onDomain, onSubmit, onCancel }: Props) {
   const textarea = useRef<HTMLTextAreaElement>(null);
   const tooShort = query.trim().length < 3;
   const tooLong = query.length > MAX_CHARS;
+
+  const examples = (
+    <motion.div key={domain} variants={list(0.05, 0)} initial="hidden" animate="show" className="flex flex-col gap-1.5">
+      {EXAMPLES[domain].slice(0, 3).map((example) => (
+        <motion.button
+          variants={item}
+          key={example}
+          onClick={() => {
+            onQuery(example);
+            textarea.current?.focus();
+          }}
+          className="press rounded-sm border border-line bg-surface/60 px-2.5 py-1.5 text-left text-[13px] leading-snug text-muted hover:border-line-strong hover:bg-surface-2 hover:text-ink"
+        >
+          <span className="line-clamp-2">{example}</span>
+        </motion.button>
+      ))}
+    </motion.div>
+  );
 
   return (
     <div className="card p-3 backdrop-blur-sm">
@@ -65,7 +84,7 @@ export function Composer({ query, domain, busy, onQuery, onDomain, onSubmit, onC
               />
             )}
             <span className="relative block text-[13px] font-semibold leading-tight">{d.name}</span>
-            <span className="relative block text-[11px] leading-tight text-faint">{d.blurb}</span>
+            {!compact && <span className="relative block text-[11px] leading-tight text-faint">{d.blurb}</span>}
           </button>
         ))}
       </div>
@@ -84,7 +103,7 @@ export function Composer({ query, domain, busy, onQuery, onDomain, onSubmit, onC
             onSubmit();
           }
         }}
-        rows={5}
+        rows={compact ? 6 : 5}
         name="scenario"
         autoComplete="off"
         spellCheck
@@ -93,12 +112,12 @@ export function Composer({ query, domain, busy, onQuery, onDomain, onSubmit, onC
         className="field prose-serif mt-3 block w-full resize-y rounded-sm border border-line bg-surface px-3 py-2.5 text-[16px] leading-relaxed placeholder:text-faint"
       />
 
-      <div className="mt-2 flex items-center justify-between gap-3 border-t border-line pt-3">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
         <p className="flex items-center gap-1.5 text-[11px] text-faint">
           <Lock className="size-3" aria-hidden />
           Personal identifiers are redacted before analysis
         </p>
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2">
           <span className={cn("text-[11px] tabular-nums", tooLong ? "text-bad" : "text-faint")}>
             {query.length > MAX_CHARS * 0.8 && `${query.length}/${MAX_CHARS}`}
           </span>
@@ -138,22 +157,20 @@ export function Composer({ query, domain, busy, onQuery, onDomain, onSubmit, onC
             className="overflow-hidden"
           >
             <div className="mt-3 border-t border-line pt-3">
-              <p className="eyebrow mb-2">Example scenarios</p>
-              <motion.div key={domain} variants={list(0.05, 0)} initial="hidden" animate="show" className="flex flex-col gap-1.5">
-                {EXAMPLES[domain].slice(0, 3).map((example) => (
-                  <motion.button
-                    variants={item}
-                    key={example}
-                    onClick={() => {
-                      onQuery(example);
-                      textarea.current?.focus();
-                    }}
-                    className="press rounded-sm border border-line bg-surface/60 px-2.5 py-1.5 text-left text-[13px] leading-snug text-muted hover:border-line-strong hover:bg-surface-2 hover:text-ink"
-                  >
-                    <span className="line-clamp-2">{example}</span>
-                  </motion.button>
-                ))}
-              </motion.div>
+              {compact ? (
+                <details className="group">
+                  <summary className="eyebrow flex min-h-8 cursor-pointer items-center justify-between gap-2">
+                    Example scenarios
+                    <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
+                  </summary>
+                  <div className="pt-2">{examples}</div>
+                </details>
+              ) : (
+                <>
+                  <p className="eyebrow mb-2">Example scenarios</p>
+                  {examples}
+                </>
+              )}
             </div>
           </motion.div>
         )}
